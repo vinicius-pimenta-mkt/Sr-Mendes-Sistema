@@ -10,6 +10,7 @@ import agendamentosYuriRoutes from './routes/agendamentos-yuri.js';
 import relatoriosRoutes from './routes/relatorios.js';
 import assinantesRoutes from './routes/assinantes.js';
 import produtosRoutes from './routes/produtos.js';
+import servicosRoutes from './routes/servicos.js';
 
 // Importar inicialização do banco
 import { initDatabase } from './database/database.js';
@@ -52,6 +53,7 @@ app.use('/api/agendamentos-yuri', agendamentosYuriRoutes);
 app.use('/api/relatorios', relatoriosRoutes);
 app.use('/api/assinantes', assinantesRoutes);
 app.use('/api/produtos', produtosRoutes);
+app.use('/api/servicos', servicosRoutes);
 
 // Rota 404 para APIs não encontradas
 app.use('*', (req, res) => {
