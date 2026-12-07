@@ -36,16 +36,21 @@ const padronizarPagamento = (forma) => {
 
 const padronizarServico = (servico) => {
   if (!servico) return 'Não informado';
-  return String(servico).trim().replace(/\s+/g, ' '); 
+  return String(servico).trim().replace(/\s+/g, ' ');
 };
 
-// Identificador de Serviços de 1 Hora
-const isServicoLongo = (servico) => {
+// Identificador de Serviços de 1 Hora (consulta o banco de serviços + fallback)
+const verificarServicoLongo = async (servico) => {
   if (!servico) return false;
+  try {
+    const srvBanco = await get('SELECT duracao FROM servicos WHERE LOWER(nome) = LOWER(?)', [servico.trim()]);
+    if (srvBanco && Number(srvBanco.duracao) === 60) return true;
+  } catch (e) {}
+
   const s = servico.toLowerCase();
-  return s.includes('corte + barba') || 
-         s.includes('combo corte') || 
-         s.includes('luzes'); // Adicionei luzes por precaução, remova se durar 30m
+  return s.includes('corte + barba') ||
+         s.includes('combo') ||
+         s.includes('luzes');
 };
 // --- FIM DOS FILTROS BLINDADOS ---
 
@@ -61,13 +66,14 @@ const isDiaFechado = (dataStr) => {
     }
     const dataObj = new Date(Number(ano), Number(mes) - 1, Number(dia));
     const diaSemana = dataObj.getDay();
-    return diaSemana === 0 || diaSemana === 1; // 0 = Domingo, 1 = Segunda
+    return diaSemana === 0 || diaSemana === 1;
   } catch (e) {
     return false;
   }
 };
 
-router.get('/', verifyToken, async (req, res) => {
+// GET sem verifyToken para permitir consulta no cancelamento público
+router.get('/', async (req, res) => {
   try {
     const { data, data_inicio, data_fim, status } = req.query;
     let queryText = 'SELECT * FROM agendamentos';
@@ -75,11 +81,18 @@ router.get('/', verifyToken, async (req, res) => {
     const conditions = [];
 
     if (data) { conditions.push(' data = ?'); params.push(data); }
-    if (data_inicio && data_fim) { conditions.push(' data BETWEEN ? AND ?'); params.push(data_inicio, data_fim);
-    } else if (data_inicio) { conditions.push(' data >= ?'); params.push(data_inicio);
-    } else if (data_fim) { conditions.push(' data <= ?'); params.push(data_fim); }
+    if (data_inicio && data_fim) {
+      conditions.push(' data BETWEEN ? AND ?');
+      params.push(data_inicio, data_fim);
+    } else if (data_inicio) {
+      conditions.push(' data >= ?');
+      params.push(data_inicio);
+    } else if (data_fim) {
+      conditions.push(' data <= ?');
+      params.push(data_fim);
+    }
     if (status) { conditions.push(' status = ?'); params.push(status); }
-    
+
     if (conditions.length > 0) { queryText += ' WHERE' + conditions.join(' AND'); }
     queryText += ' ORDER BY data DESC, hora DESC';
 
@@ -104,16 +117,16 @@ router.get('/disponibilidade', async (req, res) => {
     const diaSemana = dataObj.getDay();
 
     let slots = [];
-    if (diaSemana === 6) { 
+    if (diaSemana === 6) {
       for (let h = 8; h < 18; h++) {
-        if (h !== 12) { 
+        if (h !== 12) {
           slots.push(`${h.toString().padStart(2, '0')}:00`);
           slots.push(`${h.toString().padStart(2, '0')}:30`);
         }
       }
-    } else { 
+    } else {
       for (let h = 9; h < 19; h++) {
-        if (h !== 12) { 
+        if (h !== 12) {
           slots.push(`${h.toString().padStart(2, '0')}:00`);
           slots.push(`${h.toString().padStart(2, '0')}:30`);
         }
@@ -125,12 +138,12 @@ router.get('/disponibilidade', async (req, res) => {
     const utc = agora.getTime() + (agora.getTimezoneOffset() * 60000);
     const dataBrasilia = new Date(utc + (3600000 * brasiliaOffset));
     const hojeStr = dataBrasilia.toISOString().split('T')[0];
-    
+
     if (data === hojeStr) {
-       const horaAtual = dataBrasilia.toLocaleTimeString('pt-BR', { hour12: false, hour: '2-digit', minute: '2-digit' });
-       slots = slots.filter(slot => slot > horaAtual.substring(0, 5));
+      const horaAtual = dataBrasilia.toLocaleTimeString('pt-BR', { hour12: false, hour: '2-digit', minute: '2-digit' });
+      slots = slots.filter(slot => slot > horaAtual.substring(0, 5));
     } else if (data < hojeStr) {
-       return res.json({ livres: [], mensagem: 'Não é possível agendar no passado.' });
+      return res.json({ livres: [], mensagem: 'Não é possível agendar no passado.' });
     }
 
     const ocupados = await all(
@@ -138,7 +151,6 @@ router.get('/disponibilidade', async (req, res) => {
       [data]
     );
     const horasOcupadas = ocupados.map(o => o.hora.substring(0, 5));
-
     const horariosLivres = slots.filter(slot => !horasOcupadas.includes(slot));
 
     res.json({ livres: horariosLivres });
@@ -160,13 +172,12 @@ router.post('/', async (req, res) => {
     const servicoLimpo = padronizarServico(servico);
     const telefoneLimpo = limparTelefone(cliente_telefone);
     const horaFormatada = hora.substring(0, 5);
-    const servicoLongo = isServicoLongo(servicoLimpo);
+    const servicoLongo = await verificarServicoLongo(servicoLimpo);
 
     if (isDiaFechado(data) && status !== 'Bloqueado') {
       return res.status(400).json({ error: 'A barbearia está fechada aos Domingos e Segundas-feiras.' });
     }
 
-    // Verifica o primeiro horário
     const horarioOcupado = await get(
       "SELECT id FROM agendamentos WHERE data = ? AND hora = ? AND status != 'Cancelado'",
       [data, horaFormatada]
@@ -176,7 +187,6 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'Horário indisponível. Já existe um agendamento para este momento.' });
     }
 
-    // LÓGICA DO SERVIÇO DE 1 HORA (Cálculo do próximo slot)
     let horaSeguinteFormatada = null;
     if (servicoLongo && status !== 'Bloqueado') {
       let [h, m] = horaFormatada.split(':').map(Number);
@@ -184,14 +194,12 @@ router.post('/', async (req, res) => {
       if (m >= 60) { m -= 60; h += 1; }
       horaSeguinteFormatada = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
-      // Verifica se o SEGUNDO horário (a continuação) está livre
       const horarioSeguinteOcupado = await get(
         "SELECT id FROM agendamentos WHERE data = ? AND hora = ? AND status != 'Cancelado'",
         [data, horaSeguinteFormatada]
       );
 
-      // Bloqueia almoço e fim de expediente
-      if (horaSeguinteFormatada === '12:00' || horaSeguinteFormatada === '19:00' || horaSeguinteFormatada === '18:00' && new Date(data).getDay() === 6) {
+      if (horaSeguinteFormatada === '12:00' || horaSeguinteFormatada === '19:00' || (horaSeguinteFormatada === '18:00' && new Date(data).getDay() === 6)) {
         return res.status(400).json({ error: 'Para este serviço precisamos de 1 hora. Escolha um horário que não invada o almoço ou fechamento.' });
       }
 
@@ -202,13 +210,11 @@ router.post('/', async (req, res) => {
 
     const safeClienteId = cliente_id || null;
 
-    // Salva o agendamento Principal
     const result = await query(
       'INSERT INTO agendamentos (cliente_id, cliente_nome, cliente_telefone, servico, data, hora, status, preco, forma_pagamento, observacoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [safeClienteId, cliente_nome, telefoneLimpo, servicoLimpo, data, horaFormatada, status, precoLimpo, pagamentoLimpo, observacoes]
     );
 
-    // Salva o agendamento Clone (Trava de 1 Hora)
     if (servicoLongo && horaSeguinteFormatada && status !== 'Bloqueado') {
       await query(
         'INSERT INTO agendamentos (cliente_id, cliente_nome, cliente_telefone, servico, data, hora, status, preco, forma_pagamento, observacoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -226,7 +232,7 @@ router.post('/', async (req, res) => {
         }
       } catch (e) {}
     }
-    
+
     res.status(201).json({ id: result.lastID, message: 'Agendamento criado' });
   } catch (error) {
     res.status(500).json({ error: 'Erro ao criar agendamento' });
@@ -237,7 +243,7 @@ router.put('/:id', verifyToken, async (req, res) => {
   try {
     const { id } = req.params;
     const { cliente_nome, cliente_telefone, servico, data, hora, status, preco, forma_pagamento, observacoes } = req.body;
-    
+
     const precoLimpo = padronizarPreco(preco);
     const pagamentoLimpo = padronizarPagamento(forma_pagamento);
     const servicoLimpo = padronizarServico(servico);
@@ -271,14 +277,15 @@ router.put('/:id', verifyToken, async (req, res) => {
         }
       } catch (e) {}
     }
-    
+
     res.json({ message: 'Agendamento atualizado' });
   } catch (error) {
     res.status(500).json({ error: 'Erro ao atualizar agendamento' });
   }
 });
 
-router.delete('/:id', verifyToken, async (req, res) => {
+// DELETE sem verifyToken para permitir cancelamento pelo cliente no link público
+router.delete('/:id', async (req, res) => {
   try {
     await query('DELETE FROM agendamentos WHERE id = ?', [req.params.id]);
     res.json({ message: 'Agendamento deletado' });
