@@ -11,6 +11,8 @@ import relatoriosRoutes from './routes/relatorios.js';
 import assinantesRoutes from './routes/assinantes.js';
 import produtosRoutes from './routes/produtos.js';
 import servicosRoutes from './routes/servicos.js';
+import configuracoesRoutes from './routes/configuracoes.js';
+import agendamentosRuanRoutes from './routes/agendamentos-ruan.js';
 
 // Importar inicialização do banco
 import { initDatabase } from './database/database.js';
@@ -54,6 +56,8 @@ app.use('/api/relatorios', relatoriosRoutes);
 app.use('/api/assinantes', assinantesRoutes);
 app.use('/api/produtos', produtosRoutes);
 app.use('/api/servicos', servicosRoutes);
+app.use('/api/configuracoes', configuracoesRoutes);
+app.use('/api/agendamentos-ruan', agendamentosRuanRoutes);
 
 // Rota 404 para APIs não encontradas
 app.use('*', (req, res) => {
