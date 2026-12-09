@@ -13,6 +13,7 @@ import produtosRoutes from './routes/produtos.js';
 import servicosRoutes from './routes/servicos.js';
 import configuracoesRoutes from './routes/configuracoes.js';
 import agendamentosRuanRoutes from './routes/agendamentos-ruan.js';
+import diasLiberadosRoutes from './routes/dias-liberados.js';
 
 // Importar inicialização do banco
 import { initDatabase } from './database/database.js';
@@ -58,6 +59,7 @@ app.use('/api/produtos', produtosRoutes);
 app.use('/api/servicos', servicosRoutes);
 app.use('/api/configuracoes', configuracoesRoutes);
 app.use('/api/agendamentos-ruan', agendamentosRuanRoutes);
+app.use('/api/dias-liberados', diasLiberadosRoutes);
 
 // Rota 404 para APIs não encontradas
 app.use('*', (req, res) => {
