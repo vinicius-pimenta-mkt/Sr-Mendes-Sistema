@@ -138,6 +138,7 @@ router.get('/disponibilidade', async (req, res) => {
     const { data } = req.query;
     if (!data) return res.status(400).json({ error: 'Data é obrigatória' });
 
+    const dataBanco = data;
     let slots = [];
     if (isDiaFechado(dataBanco)) {
       slots = await buscarSlotsLiberadosEspecial(dataBanco, 'lucas'); // <-- troque para 'yuri' ou 'ruan' nos outros dois arquivos
