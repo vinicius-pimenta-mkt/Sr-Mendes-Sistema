@@ -72,6 +72,36 @@ const isDiaFechado = (dataStr) => {
   }
 };
 
+const buscarSlotsLiberadosEspecial = async (dataBanco, barberKey) => {
+  try {
+    const liberacoes = await all(
+      "SELECT * FROM dias_liberados WHERE data = ? AND (barbeiro = 'todos' OR barbeiro = ?)",
+      [dataBanco, barberKey]
+    );
+    if (!liberacoes || liberacoes.length === 0) return [];
+
+    const slotsSet = new Set();
+    for (const lib of liberacoes) {
+      const [hIni, mIni] = lib.hora_inicio.split(':').map(Number);
+      const [hFim, mFim] = lib.hora_fim.split(':').map(Number);
+      const passo = parseInt(lib.intervalo) || 30;
+
+      let minAtual = hIni * 60 + mIni;
+      const minFim = hFim * 60 + mFim;
+
+      while (minAtual <= minFim) {
+        const h = Math.floor(minAtual / 60).toString().padStart(2, '0');
+        const m = (minAtual % 60).toString().padStart(2, '0');
+        slotsSet.add(`${h}:${m}`);
+        minAtual += passo;
+      }
+    }
+    return Array.from(slotsSet).sort();
+  } catch (e) {
+    return [];
+  }
+};
+
 // GET sem verifyToken para permitir consulta no cancelamento público
 router.get('/', async (req, res) => {
   try {
@@ -108,27 +138,30 @@ router.get('/disponibilidade', async (req, res) => {
     const { data } = req.query;
     if (!data) return res.status(400).json({ error: 'Data é obrigatória' });
 
-    if (isDiaFechado(data)) {
-      return res.json({ livres: [], mensagem: 'A barbearia está fechada aos Domingos e Segundas.' });
-    }
-
-    const [ano, mes, dia] = data.split('-');
-    const dataObj = new Date(ano, mes - 1, dia);
-    const diaSemana = dataObj.getDay();
-
     let slots = [];
-    if (diaSemana === 6) {
-      for (let h = 8; h < 18; h++) {
-        if (h !== 12) {
-          slots.push(`${h.toString().padStart(2, '0')}:00`);
-          slots.push(`${h.toString().padStart(2, '0')}:30`);
-        }
+    if (isDiaFechado(dataBanco)) {
+      slots = await buscarSlotsLiberadosEspecial(dataBanco, 'lucas'); // <-- troque para 'yuri' ou 'ruan' nos outros dois arquivos
+      if (slots.length === 0) {
+        return res.json({ livres: [], mensagem: 'A barbearia está fechada aos Domingos e Segundas.' });
       }
     } else {
-      for (let h = 9; h < 19; h++) {
-        if (h !== 12) {
-          slots.push(`${h.toString().padStart(2, '0')}:00`);
-          slots.push(`${h.toString().padStart(2, '0')}:30`);
+      const [ano, mes, dia] = dataBanco.split('-');
+      const dataObj = new Date(ano, mes - 1, dia);
+      const diaSemana = dataObj.getDay();
+
+      if (diaSemana === 6) {
+        for (let h = 8; h < 18; h++) {
+          if (h !== 12) {
+            slots.push(`${h.toString().padStart(2, '0')}:00`);
+            slots.push(`${h.toString().padStart(2, '0')}:30`);
+          }
+        }
+      } else {
+        for (let h = 9; h < 19; h++) {
+          if (h !== 12) {
+            slots.push(`${h.toString().padStart(2, '0')}:00`);
+            slots.push(`${h.toString().padStart(2, '0')}:30`);
+          }
         }
       }
     }
@@ -175,7 +208,10 @@ router.post('/', async (req, res) => {
     const servicoLongo = await verificarServicoLongo(servicoLimpo);
 
     if (isDiaFechado(data) && status !== 'Bloqueado') {
-      return res.status(400).json({ error: 'A barbearia está fechada aos Domingos e Segundas-feiras.' });
+      const slotsEspeciais = await buscarSlotsLiberadosEspecial(data, 'lucas'); // <-- troque para 'yuri' ou 'ruan' nos outros dois arquivos
+      if (!slotsEspeciais.includes(horaFormatada)) {
+        return res.status(400).json({ error: 'A barbearia está fechada neste dia/horário. Libere o dia na agenda primeiro.' });
+      }
     }
 
     const horarioOcupado = await get(
