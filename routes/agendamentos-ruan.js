@@ -156,10 +156,6 @@ router.get('/disponibilidade', async (req, res) => {
     const { data } = req.query;
     if (!data) return res.status(400).json({ error: 'Data é obrigatória' });
 
-    if (isDiaFechado(data)) {
-      return res.json({ livres: [], mensagem: 'A barbearia está fechada aos Domingos e Segundas.' });
-    }
-
     let dataBanco = data;
     if (data.includes('/')) {
       const [dia, mes, ano] = data.split('/');
@@ -171,23 +167,30 @@ router.get('/disponibilidade', async (req, res) => {
       }
     }
 
-    const [ano, mes, dia] = dataBanco.split('-');
-    const dataObj = new Date(ano, mes - 1, dia);
-    const diaSemana = dataObj.getDay();
-
     let slots = [];
-    if (diaSemana === 6) {
-      for (let h = 8; h < 18; h++) {
-        if (h !== 12) {
-          slots.push(`${h.toString().padStart(2, '0')}:00`);
-          slots.push(`${h.toString().padStart(2, '0')}:30`);
-        }
+    if (isDiaFechado(dataBanco)) {
+      slots = await buscarSlotsLiberadosEspecial(dataBanco, 'ruan'); // <-- use 'lucas' no agendamentos.js e 'yuri' no agendamentos-yuri.js
+      if (slots.length === 0) {
+        return res.json({ livres: [], mensagem: 'A barbearia está fechada aos Domingos e Segundas.' });
       }
     } else {
-      for (let h = 9; h < 19; h++) {
-        if (h !== 12) {
-          slots.push(`${h.toString().padStart(2, '0')}:00`);
-          slots.push(`${h.toString().padStart(2, '0')}:30`);
+      const [ano, mes, dia] = dataBanco.split('-');
+      const dataObj = new Date(ano, mes - 1, dia);
+      const diaSemana = dataObj.getDay();
+
+      if (diaSemana === 6) {
+        for (let h = 8; h < 18; h++) {
+          if (h !== 12) {
+            slots.push(`${h.toString().padStart(2, '0')}:00`);
+            slots.push(`${h.toString().padStart(2, '0')}:30`);
+          }
+        }
+      } else {
+        for (let h = 9; h < 19; h++) {
+          if (h !== 12) {
+            slots.push(`${h.toString().padStart(2, '0')}:00`);
+            slots.push(`${h.toString().padStart(2, '0')}:30`);
+          }
         }
       }
     }
@@ -241,7 +244,10 @@ router.post('/', async (req, res) => {
     const servicoLongo = isServicoLongo(servicoLimpo);
 
     if (isDiaFechado(data) && status !== 'Bloqueado') {
-      return res.status(400).json({ error: 'A barbearia está fechada aos Domingos e Segundas-feiras.' });
+      const slotsEspeciais = await buscarSlotsLiberadosEspecial(data, 'ruan'); // <-- troque para 'yuri' ou 'ruan' nos outros dois arquivos
+      if (!slotsEspeciais.includes(horaFormatada)) {
+        return res.status(400).json({ error: 'A barbearia está fechada neste dia/horário. Libere o dia na agenda primeiro.' });
+      }
     }
 
     const horarioOcupado = await get(
