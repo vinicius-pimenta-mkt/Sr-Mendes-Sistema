@@ -67,6 +67,36 @@ const isDiaFechado = (dataStr) => {
   }
 };
 
+const buscarSlotsLiberadosEspecial = async (dataBanco, barberKey) => {
+  try {
+    const liberacoes = await all(
+      "SELECT * FROM dias_liberados WHERE data = ? AND (barbeiro = 'todos' OR barbeiro = ?)",
+      [dataBanco, barberKey]
+    );
+    if (!liberacoes || liberacoes.length === 0) return [];
+
+    const slotsSet = new Set();
+    for (const lib of liberacoes) {
+      const [hIni, mIni] = lib.hora_inicio.split(':').map(Number);
+      const [hFim, mFim] = lib.hora_fim.split(':').map(Number);
+      const passo = parseInt(lib.intervalo) || 30;
+
+      let minAtual = hIni * 60 + mIni;
+      const minFim = hFim * 60 + mFim;
+
+      while (minAtual <= minFim) {
+        const h = Math.floor(minAtual / 60).toString().padStart(2, '0');
+        const m = (minAtual % 60).toString().padStart(2, '0');
+        slotsSet.add(`${h}:${m}`);
+        minAtual += passo;
+      }
+    }
+    return Array.from(slotsSet).sort();
+  } catch (e) {
+    return [];
+  }
+};
+
 router.get('/', verifyToken, async (req, res) => {
   try {
     const { data, data_inicio, data_fim, status } = req.query;
