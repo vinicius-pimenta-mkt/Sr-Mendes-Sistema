@@ -97,7 +97,7 @@ const buscarSlotsLiberadosEspecial = async (dataBanco, barberKey) => {
   }
 };
 
-router.get('/', verifyToken, async (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const { data, data_inicio, data_fim, status } = req.query;
     let queryText = 'SELECT * FROM agendamentos_yuri';
@@ -138,7 +138,7 @@ router.get('/disponibilidade', async (req, res) => {
 
     let slots = [];
     if (isDiaFechado(dataBanco)) {
-      slots = await buscarSlotsLiberadosEspecial(dataBanco, 'ruan'); // <-- use 'lucas' no agendamentos.js e 'yuri' no agendamentos-yuri.js
+      slots = await buscarSlotsLiberadosEspecial(dataBanco, 'yuri'); // <-- use 'lucas' no agendamentos.js e 'yuri' no agendamentos-yuri.js
       if (slots.length === 0) {
         return res.json({ livres: [], mensagem: 'A barbearia está fechada aos Domingos e Segundas.' });
       }
@@ -212,8 +212,11 @@ router.post('/', async (req, res) => {
     const servicoLongo = isServicoLongo(servicoLimpo);
 
     if (isDiaFechado(data) && status !== 'Bloqueado') {
-      return res.status(400).json({ error: 'A barbearia está fechada aos Domingos e Segundas-feiras.' });
+    const slotsEspeciais = await buscarSlotsLiberadosEspecial(data, 'yuri');
+    if (!slotsEspeciais.includes(horaFormatada)) {
+      return res.status(400).json({ error: 'A barbearia está fechada neste dia/horário. Libere o dia na agenda primeiro.' });
     }
+  }
 
     // Verifica o primeiro horário
     const horarioOcupado = await get(
@@ -327,7 +330,7 @@ router.put('/:id', verifyToken, async (req, res) => {
   }
 });
 
-router.delete('/:id', verifyToken, async (req, res) => {
+router.delete('/:id', async (req, res) => {
   try {
     await query('DELETE FROM agendamentos_yuri WHERE id = ?', [req.params.id]);
     res.json({ message: 'Agendamento do Yuri deletado' });
